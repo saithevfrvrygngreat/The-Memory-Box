@@ -63,6 +63,10 @@ async function startServer() {
     app.get('*', (req, res) => {
       res.sendFile(path.join(clientDistDir, 'index.html'));
     });
+  } else {
+    app.get('/', (req, res) => {
+      res.json({ ok: true, service: 'The Memory Box API' });
+    });
   }
 
   app.use((err, req, res, _next) => {
