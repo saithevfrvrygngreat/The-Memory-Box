@@ -1,0 +1,15 @@
+{
+  "name": "for-my-sister",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Memory Box 📸 — Private photo memories website",
+  "scripts": {
+    "dev": "concurrently -k -n SERVER,CLIENT -c magenta,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "generate-secrets": "node server/scripts/generate-secrets.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Environment variables
+.env
+*.env
+!.env.example
+server/.env
+
+# Thumbnail & image cache
+.cache/
+server/.cache/
+
+# Build outputs
+dist/
+client/dist/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Local MongoDB test/data folder if created
+.mongo-data/
+
+# Photo folders (if ever inside repo)
+Birthday*/
+Buds Parcel/
+Dairy*/
+Fav/
+Gallery/
+June*/
+Quotes & Reels/
+Rakhi(2026)/
+Skincare*/
+Songs*/
+
+# Prompt files
+*prompt*.md
+*prompt*.txt
+USER_REQUEST.md
