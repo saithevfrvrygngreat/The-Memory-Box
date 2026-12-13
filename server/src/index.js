@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { env, validateEnv } from './config/env.js';
-import { connectDb } from './config/db.js';
+import { initAuthStore } from './services/authStore.js';
 import { indexPhotoLibrary } from './services/photoLibrary.js';
 import authRoutes from './routes/auth.js';
 import photoRoutes from './routes/photos.js';
@@ -16,7 +16,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   validateEnv();
-  await connectDb(env.mongodbUri);
+  await initAuthStore();
 
   const stats = await indexPhotoLibrary();
   console.log(

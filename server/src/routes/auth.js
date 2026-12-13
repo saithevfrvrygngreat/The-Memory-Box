@@ -1,8 +1,16 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
-import { OtpChallenge } from '../models/OtpChallenge.js';
-import { Session } from '../models/Session.js';
+import {
+  createOtpChallenge,
+  createSession,
+  deleteOtpChallengeByHash,
+  deleteSessionByHash,
+  deleteUnusedOtpChallengesByEmail,
+  findOtpChallengeByHash,
+  findSessionByHash,
+  updateOtpChallenge,
+} from '../services/authStore.js';
 import {
   loginRateLimiter,
   resendOtpRateLimiter,
@@ -35,9 +43,8 @@ router.get('/session', async (req, res, next) => {
   try {
     const rawSession = req.cookies?.[SESSION_COOKIE_NAME];
     if (rawSession && typeof rawSession === 'string') {
-      const session = await Session.findOne({
-        sessionIdHash: hashToken(rawSession),
-      });
+      const sessionIdHash = hashToken(rawSession);
+      const session = await findSessionByHash(sessionIdHash);
       if (session && session.expiresAt.getTime() > Date.now()) {
         return res.json({
           authenticated: true,
@@ -46,7 +53,7 @@ router.get('/session', async (req, res, next) => {
         });
       }
       if (session) {
-        await Session.deleteOne({ _id: session._id });
+        await deleteSessionByHash(sessionIdHash);
       }
       res.clearCookie(SESSION_COOKIE_NAME, getCookieOptions());
     }
@@ -54,11 +61,12 @@ router.get('/session', async (req, res, next) => {
     let pendingChallenge = null;
     const rawChallenge = req.cookies?.[CHALLENGE_COOKIE_NAME];
     if (rawChallenge && typeof rawChallenge === 'string') {
-      const challenge = await OtpChallenge.findOne({
-        challengeIdHash: hashToken(rawChallenge),
-        used: false,
-      });
-      if (challenge && challenge.expiresAt.getTime() > Date.now()) {
+      const challenge = await findOtpChallengeByHash(hashToken(rawChallenge));
+      if (
+        challenge &&
+        !challenge.used &&
+        challenge.expiresAt.getTime() > Date.now()
+      ) {
         const resendAvailableAt = new Date(
           challenge.lastSentAt.getTime() + env.otpResendCooldownSeconds * 1000
         );
@@ -105,19 +113,20 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
       });
     }
 
-    await OtpChallenge.deleteMany({ email: env.adminEmail, used: false });
+    await deleteUnusedOtpChallengesByEmail(env.adminEmail);
 
     const challengeId = generateOpaqueToken(24);
+    const challengeIdHash = hashToken(challengeId);
     const otp = generateNumericOtp();
     const now = new Date();
-    const otpTtlMs = env.otpTtlMinutes * 60 * 1000;
+    const otpTtlMs = env.otpTtlSeconds * 1000;
     const expiresAt = new Date(now.getTime() + otpTtlMs);
     const resendAvailableAt = new Date(
       now.getTime() + env.otpResendCooldownSeconds * 1000
     );
 
-    const challenge = await OtpChallenge.create({
-      challengeIdHash: hashToken(challengeId),
+    await createOtpChallenge({
+      challengeIdHash,
       email: env.adminEmail,
       otpHash: hashOtp(challengeId, otp),
       attempts: 0,
@@ -129,7 +138,7 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
     try {
       await sendOtpEmail(env.adminEmail, otp);
     } catch (mailErr) {
-      await OtpChallenge.deleteOne({ _id: challenge._id });
+      await deleteOtpChallengeByHash(challengeIdHash);
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       return res.status(502).json({
         message:
@@ -160,12 +169,10 @@ router.post('/resend-otp', resendOtpRateLimiter, async (req, res, next) => {
       });
     }
 
-    const challenge = await OtpChallenge.findOne({
-      challengeIdHash: hashToken(challengeId),
-      used: false,
-    });
+    const challengeIdHash = hashToken(challengeId);
+    const challenge = await findOtpChallengeByHash(challengeIdHash);
 
-    if (!challenge) {
+    if (!challenge || challenge.used) {
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       return res.status(401).json({
         message: 'Verification session expired. Please sign in again.',
@@ -174,8 +181,7 @@ router.post('/resend-otp', resendOtpRateLimiter, async (req, res, next) => {
 
     const nowMs = Date.now();
     if (challenge.expiresAt.getTime() <= nowMs) {
-      challenge.used = true;
-      await challenge.save();
+      await updateOtpChallenge(challengeIdHash, { used: true });
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       return res.status(401).json({
         message: 'Verification session expired. Please sign in again.',
@@ -196,15 +202,16 @@ router.post('/resend-otp', resendOtpRateLimiter, async (req, res, next) => {
     await sendOtpEmail(challenge.email, newOtp);
 
     const now = new Date();
-    const otpTtlMs = env.otpTtlMinutes * 60 * 1000;
+    const otpTtlMs = env.otpTtlSeconds * 1000;
     const expiresAt = new Date(now.getTime() + otpTtlMs);
     const resendAvailableAt = new Date(now.getTime() + cooldownMs);
 
-    challenge.otpHash = hashOtp(challengeId, newOtp);
-    challenge.attempts = 0;
-    challenge.lastSentAt = now;
-    challenge.expiresAt = expiresAt;
-    await challenge.save();
+    await updateOtpChallenge(challengeIdHash, {
+      otpHash: hashOtp(challengeId, newOtp),
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
+    });
 
     res.cookie(CHALLENGE_COOKIE_NAME, challengeId, getCookieOptions(otpTtlMs));
 
@@ -238,9 +245,8 @@ router.post('/verify-otp', verifyOtpRateLimiter, async (req, res, next) => {
       });
     }
 
-    const challenge = await OtpChallenge.findOne({
-      challengeIdHash: hashToken(challengeId),
-    });
+    const challengeIdHash = hashToken(challengeId);
+    const challenge = await findOtpChallengeByHash(challengeIdHash);
 
     if (!challenge || challenge.used) {
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
@@ -250,8 +256,7 @@ router.post('/verify-otp', verifyOtpRateLimiter, async (req, res, next) => {
     }
 
     if (challenge.expiresAt.getTime() <= Date.now()) {
-      challenge.used = true;
-      await challenge.save();
+      await updateOtpChallenge(challengeIdHash, { used: true });
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       return res.status(401).json({
         message: 'Access denied. That OTP has expired. Please sign in again.',
@@ -259,8 +264,7 @@ router.post('/verify-otp', verifyOtpRateLimiter, async (req, res, next) => {
     }
 
     if (challenge.attempts >= env.otpMaxAttempts) {
-      challenge.used = true;
-      await challenge.save();
+      await updateOtpChallenge(challengeIdHash, { used: true });
       res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       return res.status(401).json({
         message: 'Access denied. Maximum wrong attempts reached. Please sign in again.',
@@ -271,13 +275,15 @@ router.post('/verify-otp', verifyOtpRateLimiter, async (req, res, next) => {
     const isMatch = safeCompareHex(candidateHash, challenge.otpHash);
 
     if (!isMatch) {
-      challenge.attempts += 1;
-      const attemptsRemaining = Math.max(0, env.otpMaxAttempts - challenge.attempts);
+      const nextAttempts = challenge.attempts + 1;
+      const attemptsRemaining = Math.max(0, env.otpMaxAttempts - nextAttempts);
+      await updateOtpChallenge(challengeIdHash, {
+        attempts: nextAttempts,
+        ...(attemptsRemaining === 0 ? { used: true } : {}),
+      });
       if (attemptsRemaining === 0) {
-        challenge.used = true;
         res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
       }
-      await challenge.save();
 
       return res.status(401).json({
         message:
@@ -289,15 +295,14 @@ router.post('/verify-otp', verifyOtpRateLimiter, async (req, res, next) => {
     }
 
     // Single-use OTP: burn immediately
-    challenge.used = true;
-    await challenge.save();
+    await updateOtpChallenge(challengeIdHash, { used: true });
     res.clearCookie(CHALLENGE_COOKIE_NAME, getCookieOptions());
 
     const sessionToken = generateOpaqueToken(32);
     const sessionTtlMs = env.sessionTtlMinutes * 60 * 1000;
     const expiresAt = new Date(Date.now() + sessionTtlMs);
 
-    await Session.create({
+    await createSession({
       sessionIdHash: hashToken(sessionToken),
       email: challenge.email,
       expiresAt,
@@ -319,11 +324,11 @@ router.post('/logout', async (req, res, next) => {
   try {
     const rawSession = req.cookies?.[SESSION_COOKIE_NAME];
     if (rawSession && typeof rawSession === 'string') {
-      await Session.deleteOne({ sessionIdHash: hashToken(rawSession) });
+      await deleteSessionByHash(hashToken(rawSession));
     }
     const rawChallenge = req.cookies?.[CHALLENGE_COOKIE_NAME];
     if (rawChallenge && typeof rawChallenge === 'string') {
-      await OtpChallenge.deleteOne({ challengeIdHash: hashToken(rawChallenge) });
+      await deleteOtpChallengeByHash(hashToken(rawChallenge));
     }
 
     res.clearCookie(SESSION_COOKIE_NAME, getCookieOptions());

@@ -1,4 +1,7 @@
-import { Session } from '../models/Session.js';
+import {
+  deleteSessionByHash,
+  findSessionByHash,
+} from '../services/authStore.js';
 import {
   SESSION_COOKIE_NAME,
   getCookieOptions,
@@ -15,11 +18,11 @@ export async function requireAuth(req, res, next) {
     }
 
     const sessionIdHash = hashToken(rawToken);
-    const session = await Session.findOne({ sessionIdHash });
+    const session = await findSessionByHash(sessionIdHash);
 
     if (!session || session.expiresAt.getTime() <= Date.now()) {
       if (session) {
-        await Session.deleteOne({ _id: session._id });
+        await deleteSessionByHash(sessionIdHash);
       }
       res.clearCookie(SESSION_COOKIE_NAME, getCookieOptions());
       return res.status(401).json({ message: 'Session expired. Please log in again.' });

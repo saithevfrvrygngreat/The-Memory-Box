@@ -29,12 +29,14 @@ export const env = {
   adminEmail: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
   adminPasswordHash: (process.env.ADMIN_PASSWORD_HASH || '').trim(),
   sessionSecret: (process.env.SESSION_SECRET || '').trim(),
-  mongodbUri: (process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/for_my_sister').trim(),
   photosDir: process.env.PHOTOS_DIR && process.env.PHOTOS_DIR.trim()
     ? path.resolve(serverRoot, process.env.PHOTOS_DIR.trim())
     : workspaceRoot,
   sessionTtlMinutes: parsePositiveInt(process.env.SESSION_TTL_MINUTES, 20),
   otpTtlMinutes: parsePositiveInt(process.env.OTP_TTL_MINUTES, 5),
+  otpTtlSeconds: process.env.OTP_TTL_SECONDS
+    ? parsePositiveInt(process.env.OTP_TTL_SECONDS, 300)
+    : parsePositiveInt(process.env.OTP_TTL_MINUTES, 5) * 60,
   otpResendCooldownSeconds: parsePositiveInt(process.env.OTP_RESEND_COOLDOWN_SECONDS, 60),
   otpMaxAttempts: parsePositiveInt(process.env.OTP_MAX_ATTEMPTS, 5),
   cacheDir: path.join(serverRoot, '.cache', 'images'),
@@ -45,7 +47,6 @@ export function validateEnv() {
   if (!env.adminEmail) missing.push('ADMIN_EMAIL');
   if (!env.adminPasswordHash) missing.push('ADMIN_PASSWORD_HASH');
   if (!env.sessionSecret) missing.push('SESSION_SECRET');
-  if (!env.mongodbUri) missing.push('MONGODB_URI');
 
   if (missing.length > 0) {
     throw new Error(
