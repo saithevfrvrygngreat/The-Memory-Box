@@ -14,11 +14,33 @@ function parsePositiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProduction = nodeEnv === 'production';
+
+const clientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const hasRemoteHttpsOrigin = clientOrigins.some(
+  (origin) => origin.startsWith('https://') && !origin.includes('localhost')
+);
+
+const explicitCrossSite = (process.env.CROSS_SITE_COOKIES || '').trim().toLowerCase();
+const crossSiteCookies =
+  explicitCrossSite === 'true'
+    ? true
+    : explicitCrossSite === 'false'
+      ? false
+      : isProduction && hasRemoteHttpsOrigin;
+
 export const env = {
   port: parsePositiveInt(process.env.PORT, 5000),
-  nodeEnv: process.env.NODE_ENV || 'development',
-  isProduction: process.env.NODE_ENV === 'production',
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  nodeEnv,
+  isProduction,
+  crossSiteCookies,
+  clientOrigins: clientOrigins.length > 0 ? clientOrigins : ['http://localhost:5173'],
+  clientOrigin: clientOrigins[0] || 'http://localhost:5173',
   smtp: {
     host: (process.env.SMTP_HOST || 'smtp-relay.brevo.com').trim(),
     port: parsePositiveInt(process.env.SMTP_PORT, 587),

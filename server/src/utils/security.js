@@ -38,8 +38,8 @@ export function generateNumericOtp() {
 export function getCookieOptions(maxAgeMs) {
   return {
     httpOnly: true,
-    sameSite: 'strict',
-    secure: env.isProduction,
+    sameSite: env.crossSiteCookies ? 'none' : 'strict',
+    secure: env.isProduction || env.crossSiteCookies,
     path: '/',
     ...(typeof maxAgeMs === 'number' ? { maxAge: maxAgeMs } : {}),
   };

@@ -12,9 +12,11 @@ server/.env
 .cache/
 server/.cache/
 
-# Build outputs
+# Build outputs & Vercel CLI metadata
 dist/
 client/dist/
+.vercel/
+client/.vercel/
 
 # Logs & OS files
 *.log

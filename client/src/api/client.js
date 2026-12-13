@@ -1,3 +1,9 @@
+const API_BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+
+function buildApiUrl(path) {
+  return `${API_BASE}${path}`;
+}
+
 let unauthorizedHandler = null;
 
 export function setUnauthorizedHandler(fn) {
@@ -5,7 +11,7 @@ export function setUnauthorizedHandler(fn) {
 }
 
 async function request(path, options = {}) {
-  const response = await fetch(path, {
+  const response = await fetch(buildApiUrl(path), {
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
@@ -63,8 +69,8 @@ export const api = {
       `/api/folders/${encodeURIComponent(folderId)}/photos?offset=${offset}&limit=${limit}`,
       { method: 'GET' }
     ),
-  getThumbUrl: (photoId) => `/api/photos/${encodeURIComponent(photoId)}/thumb`,
-  getViewUrl: (photoId) => `/api/photos/${encodeURIComponent(photoId)}/view`,
-  getVideoStreamUrl: (videoId) => `/api/videos/${encodeURIComponent(videoId)}/stream`,
-  getAudioStreamUrl: (audioId) => `/api/audio/${encodeURIComponent(audioId)}/stream`,
+  getThumbUrl: (photoId) => buildApiUrl(`/api/photos/${encodeURIComponent(photoId)}/thumb`),
+  getViewUrl: (photoId) => buildApiUrl(`/api/photos/${encodeURIComponent(photoId)}/view`),
+  getVideoStreamUrl: (videoId) => buildApiUrl(`/api/videos/${encodeURIComponent(videoId)}/stream`),
+  getAudioStreamUrl: (audioId) => buildApiUrl(`/api/audio/${encodeURIComponent(audioId)}/stream`),
 };

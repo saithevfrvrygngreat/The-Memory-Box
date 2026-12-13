@@ -28,13 +28,20 @@ async function startServer() {
 
   app.use(
     helmet({
-      crossOriginResourcePolicy: { policy: 'same-site' },
+      crossOriginResourcePolicy: {
+        policy: env.crossSiteCookies ? 'cross-origin' : 'same-site',
+      },
     })
   );
 
   app.use(
     cors({
-      origin: env.clientOrigin,
+      origin(origin, callback) {
+        if (!origin || env.clientOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
     })
   );
