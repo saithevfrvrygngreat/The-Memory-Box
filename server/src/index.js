@@ -20,7 +20,7 @@ async function startServer() {
 
   const stats = await indexPhotoLibrary();
   console.log(
-    `[PhotoLibrary] Indexed ${stats.photoCount} photos, ${stats.videoCount} videos, and ${stats.audioCount} audios across ${stats.mainFolderCount} main folders (${stats.folderCount} total folders/sub-folders) from ${env.photosDir}`
+    `[PhotoLibrary] Indexed ${stats.photoCount} photos, ${stats.videoCount} videos, and ${stats.audioCount} audios across ${stats.mainFolderCount} main folders (${stats.folderCount} total folders/sub-folders) from ${stats.location}`
   );
 
   const app = express();

@@ -9,6 +9,7 @@ import {
   getPhotoById,
   getVideoById,
 } from '../services/photoLibrary.js';
+import { getDriveMediaStream } from '../services/googleDrive.js';
 import { getProcessedPhoto } from '../services/imageProcessor.js';
 
 const router = express.Router();
@@ -66,6 +67,13 @@ router.get('/photos/:photoId/view', (req, res, next) =>
   handlePhotoStream(req, res, next, 'view')
 );
 
+async function openMediaStream(mediaItem, range) {
+  if (mediaItem.source === 'gdrive') {
+    return getDriveMediaStream(mediaItem.driveFileId, range);
+  }
+  return fs.createReadStream(mediaItem.fullPath, range);
+}
+
 async function streamMediaWithRange(req, res, next, mediaItem, notFoundMessage) {
   try {
     res.set({
@@ -79,11 +87,13 @@ async function streamMediaWithRange(req, res, next, mediaItem, notFoundMessage) 
       return res.status(404).json({ message: notFoundMessage });
     }
 
-    const stat = await fs.promises.stat(mediaItem.fullPath);
-    const fileSize = stat.size;
+    const fileSize =
+      mediaItem.source === 'gdrive'
+        ? mediaItem.size
+        : (await fs.promises.stat(mediaItem.fullPath)).size;
     const rangeHeader = req.headers.range;
 
-    if (rangeHeader) {
+    if (rangeHeader && fileSize > 0) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
       if (!match) {
         return res.status(416).set('Content-Range', `bytes */${fileSize}`).end();
@@ -103,20 +113,33 @@ async function streamMediaWithRange(req, res, next, mediaItem, notFoundMessage) 
         'Content-Type': mediaItem.mimeType,
       });
 
-      const stream = fs.createReadStream(mediaItem.fullPath, { start, end });
-      stream.on('error', next);
-      req.on('close', () => stream.destroy());
+      const stream = await openMediaStream(mediaItem, { start, end });
+      stream.on('error', (streamErr) => {
+        if (!res.headersSent) return next(streamErr);
+        return res.destroy(streamErr);
+      });
+      res.on('close', () => {
+        if (!res.writableEnded) stream.destroy();
+      });
       return stream.pipe(res);
     }
 
-    res.status(200).set({
-      'Content-Length': String(fileSize),
+    const headers = {
       'Content-Type': mediaItem.mimeType,
-    });
+    };
+    if (fileSize > 0) {
+      headers['Content-Length'] = String(fileSize);
+    }
+    res.status(200).set(headers);
 
-    const stream = fs.createReadStream(mediaItem.fullPath);
-    stream.on('error', next);
-    req.on('close', () => stream.destroy());
+    const stream = await openMediaStream(mediaItem);
+    stream.on('error', (streamErr) => {
+      if (!res.headersSent) return next(streamErr);
+      return res.destroy(streamErr);
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) stream.destroy();
+    });
     return stream.pipe(res);
   } catch (err) {
     return next(err);

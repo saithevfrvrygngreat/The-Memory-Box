@@ -34,6 +34,48 @@ const crossSiteCookies =
       ? false
       : isProduction && hasRemoteHttpsOrigin;
 
+function normalizePrivateKey(rawKey) {
+  if (!rawKey) return '';
+  let key = rawKey.trim();
+  if (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'"))
+  ) {
+    key = key.slice(1, -1);
+  }
+  return key.replace(/\\n/g, '\n').trim();
+}
+
+function parseGoogleDriveConfig() {
+  const folderId = (process.env.GOOGLE_DRIVE_FOLDER_ID || '').trim();
+  let serviceAccountEmail = (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '').trim();
+  let privateKey = normalizePrivateKey(process.env.GOOGLE_PRIVATE_KEY || '');
+
+  const rawJson = (process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (rawJson && (!serviceAccountEmail || !privateKey)) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (!serviceAccountEmail && typeof parsed.client_email === 'string') {
+        serviceAccountEmail = parsed.client_email.trim();
+      }
+      if (!privateKey && typeof parsed.private_key === 'string') {
+        privateKey = normalizePrivateKey(parsed.private_key);
+      }
+    } catch {
+      // Handled below by validateEnv if credentials remain incomplete
+    }
+  }
+
+  return {
+    enabled: Boolean(folderId),
+    folderId,
+    serviceAccountEmail,
+    privateKey,
+  };
+}
+
+const googleDrive = parseGoogleDriveConfig();
+
 export const env = {
   port: parsePositiveInt(process.env.PORT, 5000),
   nodeEnv,
@@ -54,6 +96,7 @@ export const env = {
   photosDir: process.env.PHOTOS_DIR && process.env.PHOTOS_DIR.trim()
     ? path.resolve(serverRoot, process.env.PHOTOS_DIR.trim())
     : workspaceRoot,
+  googleDrive,
   sessionTtlMinutes: parsePositiveInt(process.env.SESSION_TTL_MINUTES, 20),
   otpTtlMinutes: parsePositiveInt(process.env.OTP_TTL_MINUTES, 5),
   otpTtlSeconds: process.env.OTP_TTL_SECONDS
@@ -69,6 +112,11 @@ export function validateEnv() {
   if (!env.adminEmail) missing.push('ADMIN_EMAIL');
   if (!env.adminPasswordHash) missing.push('ADMIN_PASSWORD_HASH');
   if (!env.sessionSecret) missing.push('SESSION_SECRET');
+
+  if (env.googleDrive.enabled) {
+    if (!env.googleDrive.serviceAccountEmail) missing.push('GOOGLE_SERVICE_ACCOUNT_EMAIL');
+    if (!env.googleDrive.privateKey) missing.push('GOOGLE_PRIVATE_KEY');
+  }
 
   if (missing.length > 0) {
     throw new Error(

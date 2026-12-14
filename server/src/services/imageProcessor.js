@@ -3,15 +3,49 @@ import path from 'path';
 import sharp from 'sharp';
 import heicConvert from 'heic-convert';
 import { env } from '../config/env.js';
+import { downloadDriveFileBuffer } from './googleDrive.js';
 
+const MAX_CONCURRENT_JOBS = 4;
 const inFlight = new Map();
+const pendingQueue = [];
+let activeJobs = 0;
+
+function withImageSlot(fn) {
+  return new Promise((resolve, reject) => {
+    const run = async () => {
+      activeJobs += 1;
+      try {
+        resolve(await fn());
+      } catch (err) {
+        reject(err);
+      } finally {
+        activeJobs -= 1;
+        const nextJob = pendingQueue.shift();
+        if (nextJob) nextJob();
+      }
+    };
+
+    if (activeJobs < MAX_CONCURRENT_JOBS) {
+      run();
+    } else {
+      pendingQueue.push(run);
+    }
+  });
+}
 
 async function ensureCacheDir() {
   await fs.mkdir(env.cacheDir, { recursive: true });
 }
 
+async function readRawBytes(photo) {
+  if (photo.source === 'gdrive') {
+    return downloadDriveFileBuffer(photo.driveFileId);
+  }
+  return fs.readFile(photo.fullPath);
+}
+
 async function readSourceBuffer(photo) {
-  const rawBuffer = await fs.readFile(photo.fullPath);
+  const rawBuffer = await readRawBytes(photo);
   if (photo.ext === '.heic') {
     const converted = await heicConvert({
       buffer: rawBuffer,
@@ -27,11 +61,12 @@ async function generateProcessedImage(photo, variant) {
   const isThumb = variant === 'thumb';
 
   if (!isThumb && photo.ext === '.gif') {
-    const buffer = await fs.readFile(photo.fullPath);
+    const buffer = await readRawBytes(photo);
     return { buffer, contentType: 'image/gif', ext: '.gif' };
   }
 
-  const input = photo.ext === '.heic'
+  const needsBufferInput = photo.source === 'gdrive' || photo.ext === '.heic';
+  const input = needsBufferInput
     ? await readSourceBuffer(photo)
     : photo.fullPath;
 
@@ -72,12 +107,12 @@ export async function getProcessedPhoto(photo, variant = 'thumb') {
     return inFlight.get(cacheFilename);
   }
 
-  const task = (async () => {
+  const task = withImageSlot(async () => {
     await ensureCacheDir();
     const result = await generateProcessedImage(photo, safeVariant);
     await fs.writeFile(cachePath, result.buffer);
     return { buffer: result.buffer, contentType: result.contentType };
-  })();
+  });
 
   inFlight.set(cacheFilename, task);
   try {
