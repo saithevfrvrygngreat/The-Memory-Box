@@ -50,7 +50,11 @@ async function startServer() {
   app.use(cookieParser());
 
   app.get('/api/health', (req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      mediaSource: stats.source,
+      mainFolders: stats.mainFolderCount,
+    });
   });
 
   app.use('/api/auth', authRoutes);

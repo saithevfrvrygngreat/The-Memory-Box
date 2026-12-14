@@ -41,7 +41,13 @@ function formatFolderSummary(folder) {
 }
 
 export default function HomePage() {
-  const { folders, foldersLoading, setActiveRootFolderId } = useAuth();
+  const {
+    folders,
+    foldersLoading,
+    foldersError,
+    retryFolders,
+    setActiveRootFolderId,
+  } = useAuth();
   const [noteIndex, setNoteIndex] = useState(null);
 
   useEffect(() => {
@@ -112,7 +118,17 @@ export default function HomePage() {
           )}
         </div>
 
-        <div className="album-cards-grid">
+        {!foldersLoading && (foldersError || folders.length === 0) ? (
+          <div className="glass-card" style={{ padding: '1.5rem', textAlign: 'center' }}>
+            <p style={{ margin: '0 0 0.9rem' }}>
+              {foldersError || 'No memory albums were found on the server yet.'}
+            </p>
+            <button type="button" className="sweet-note-trigger" onClick={retryFolders}>
+              <span>Refresh Albums</span>
+            </button>
+          </div>
+        ) : (
+          <div className="album-cards-grid">
           {folders.map((folder, idx) => {
             const isAudioOnly =
               (folder.totalAudioCount ?? 0) > 0 &&
@@ -142,7 +158,8 @@ export default function HomePage() {
               </motion.div>
             );
           })}
-        </div>
+          </div>
+        )}
       </section>
     </main>
   );

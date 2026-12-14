@@ -18,6 +18,7 @@ export function AuthProvider({ children }) {
   const [pendingOtp, setPendingOtp] = useState(null);
   const [folders, setFolders] = useState([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
+  const [foldersError, setFoldersError] = useState(null);
   const [activeRootFolderId, setActiveRootFolderId] = useState(null);
   const [showWelcomeSplash, setShowWelcomeSplash] = useState(false);
   const [sessionEpoch, setSessionEpoch] = useState(0);
@@ -36,6 +37,7 @@ export function AuthProvider({ children }) {
     setSessionInfo(null);
     setFolders([]);
     setFoldersLoading(false);
+    setFoldersError(null);
     setActiveRootFolderId(null);
     setShowWelcomeSplash(false);
     setSessionEpoch((prev) => prev + 1);
@@ -44,6 +46,7 @@ export function AuthProvider({ children }) {
 
   const loadFolders = useCallback(async () => {
     setFoldersLoading(true);
+    setFoldersError(null);
     try {
       const data = await api.getFolders();
       setFolders(Array.isArray(data?.folders) ? data.folders : []);
@@ -52,6 +55,8 @@ export function AuthProvider({ children }) {
         wipeClientState();
         setPendingOtp(null);
         setStatus('unauthenticated');
+      } else {
+        setFoldersError(err?.message || 'Could not load memory albums right now.');
       }
     } finally {
       setFoldersLoading(false);
@@ -195,6 +200,8 @@ export function AuthProvider({ children }) {
         setPendingOtp,
         folders,
         foldersLoading,
+        foldersError,
+        retryFolders: loadFolders,
         activeRootFolderId,
         setActiveRootFolderId,
         showWelcomeSplash,
